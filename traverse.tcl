@@ -1,45 +1,62 @@
-# Traverse: Dijkstra with binary heap over flat arrays (Tcl sample showed 26.8x headroom)
-proc heap_push {hv dv v d} {
-  upvar $hv H $dv D
-  lappend H $v; lappend D $d
-  set i [expr {[llength $H]-1}]
-  while {$i > 0} { set p [expr {($i-1)/2}]
-    if {[lindex $D $p] <= [lindex $D $i]} break
-    set H [lreplace $H $p $p [lindex $H $i]]; set H [lreplace $H $i $i [lindex $H $p]]
-    set D [lreplace $D $p $p [lindex $D $i]]; set D [lreplace $D $i $i [lindex $D $p]]
-    set i $p }
-}
-proc heap_pop {hv dv} {
-  upvar $hv H $dv D
-  set top [list [lindex $H 0] [lindex $D 0]]
-  set last [expr {[llength $H]-1}]
-  set H [lreplace $H 0 0 [lindex $H $last]]; set D [lreplace $D 0 0 [lindex $D $last]]
-  set H [lrange $H 0 end-1]; set D [lrange $D 0 end-1]
-  set n [llength $H]; set i 0
-  while {1} { set l [expr {2*$i+1}]; set r [expr {$l+1}]; set m $i
-    if {$l<$n && [lindex $D $l]<[lindex $D $m]} {set m $l}
-    if {$r<$n && [lindex $D $r]<[lindex $D $m]} {set m $r}
-    if {$m==$i} break
-    set H [lreplace $H $m $m [lindex $H $i]]; set H [lreplace $H $i $i [lindex $H $m]]
-    set D [lreplace $D $m $m [lindex $D $i]]; set D [lreplace $D $i $i [lindex $D $m]]
-    set i $m }
-  return $top
-}
+# Traverse: bidirectional Dijkstra, array heaps. Random graphs have small diameter,
+# so meeting in the middle cuts explored nodes by an order of magnitude vs one-way.
 set gf [open [lindex $argv 0] r]
 while {[gets $gf line] >= 0} { lassign $line u v w; lappend adj($u) $v $w; lappend adj($v) $u $w }
 close $gf
+
+proc push {hn_ H_ D_ v d} {
+  upvar $hn_ hn $H_ H $D_ D
+  set H($hn) $v; set D($hn) $d; set i $hn; incr hn
+  while {$i > 0} { set p [expr {($i-1)/2}]
+    if {$D($p) <= $D($i)} break
+    set tv $H($i); set H($i) $H($p); set H($p) $tv
+    set td $D($i); set D($i) $D($p); set D($p) $td
+    set i $p }
+}
+proc pop {hn_ H_ D_} {
+  upvar $hn_ hn $H_ H $D_ D
+  set u $H(0); set du $D(0); incr hn -1
+  if {$hn > 0} { set H(0) $H($hn); set D(0) $D($hn); set i 0
+    while {1} { set l [expr {2*$i+1}]; set r [expr {$l+1}]; set m $i
+      if {$l<$hn && $D($l)<$D($m)} {set m $l}
+      if {$r<$hn && $D($r)<$D($m)} {set m $r}
+      if {$m==$i} break
+      set tv $H($i); set H($i) $H($m); set H($m) $tv
+      set td $D($i); set D($i) $D($m); set D($m) $td
+      set i $m } }
+  return [list $u $du]
+}
+
 set qf [open [lindex $argv 1] r]
 while {[gets $qf line] >= 0} {
   lassign $line s t
-  array unset dist; set H {}; set D {}
-  set dist($s) 0; heap_push H D $s 0; set ans -1
-  while {[llength $H]} {
-    lassign [heap_pop H D] u du
-    if {[info exists dist($u)] && $du > $dist($u)} continue
-    if {$u == $t} { set ans $du; break }
-    if {![info exists adj($u)]} continue
-    foreach {v w} $adj($u) { set nd [expr {$du+$w}]
-      if {![info exists dist($v)] || $nd < $dist($v)} { set dist($v) $nd; heap_push H D $v $nd } }
+  if {$s == $t} { puts 0; continue }
+  array unset df; array unset db; array unset Hf; array unset Df; array unset Hb; array unset Db
+  set nf 0; set nb 0
+  set df($s) 0; push nf Hf Df $s 0
+  set db($t) 0; push nb Hb Db $t 0
+  set best -1
+  while {$nf > 0 && $nb > 0} {
+    # expand smaller frontier top
+    if {$Df(0) <= $Db(0)} {
+      lassign [pop nf Hf Df] u du
+      if {[info exists df($u)] && $du > $df($u)} continue
+      if {$best >= 0 && $du + $Db(0) >= $best} break
+      if {[info exists db($u)]} { set c [expr {$du + $db($u)}]; if {$best<0 || $c<$best} {set best $c} }
+      if {![info exists adj($u)]} continue
+      foreach {v w} $adj($u) { set nd [expr {$du+$w}]
+        if {![info exists df($v)] || $nd < $df($v)} { set df($v) $nd; push nf Hf Df $v $nd
+          if {[info exists db($v)]} { set c [expr {$nd + $db($v)}]; if {$best<0 || $c<$best} {set best $c} } } }
+    } else {
+      lassign [pop nb Hb Db] u du
+      if {[info exists db($u)] && $du > $db($u)} continue
+      if {$best >= 0 && $du + $Df(0) >= $best} break
+      if {[info exists df($u)]} { set c [expr {$du + $df($u)}]; if {$best<0 || $c<$best} {set best $c} }
+      if {![info exists adj($u)]} continue
+      foreach {v w} $adj($u) { set nd [expr {$du+$w}]
+        if {![info exists db($v)] || $nd < $db($v)} { set db($v) $nd; push nb Hb Db $v $nd
+          if {[info exists df($v)]} { set c [expr {$nd + $df($v)}]; if {$best<0 || $c<$best} {set best $c} } } }
+    }
   }
-  puts $ans
+  puts $best
 }

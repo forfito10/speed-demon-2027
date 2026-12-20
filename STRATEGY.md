@@ -31,7 +31,8 @@ Recommendation pending GPT gate: **A primary**, keep B as fallback if practice-d
 
 ## Local harness (synthetic, full-size)
 - `gen.py` generates spec-sized synthetic data; solutions: `ingest.pl`, `ingest.awk`, `index.pl`, `join.rb`, `traverse.tcl`.
-- Baselines (shared-CPU VM, user time): Perl ingest 1.07s, AWK ingest 0.66s, Perl index 6.3s.
+- Baselines (shared-CPU VM, user time, full-size synthetic): Perl ingest 1.07s, AWK ingest 0.66s, Perl index 6.3s, Ruby join 2.49s (332k/332k matched).
+- Traverse Tcl (scale-20 graph, 200 queries): one-way Dijkstra 65.5s → **bidirectional Dijkstra 1.75s (37×)**, outputs identical (diff MATCH). Bidirectional is the Traverse weapon; full-size extrapolation ~35s vs organizer sample 10.56s — further gains: adjacency in flat arrays, integer node remap, ALT landmarks if graph is static across queries.
 - Race-week loop: local bench → correctness hash vs reference → push only when local PASS → watch board → iterate. Failed-push penalty makes the local hash check mandatory.
 
 ## 48h race plan
